@@ -1,0 +1,256 @@
+macOS build notes for this checkout
+===================================
+
+Context
+-------
+
+The README software build assumes a RISC-V bare-metal toolchain with target C
+library headers and libraries. On this machine the Homebrew toolchain
+`/opt/homebrew/bin/riscv64-elf-gcc` was present, but it did not include the
+target newlib headers/libraries needed by this project. That caused errors such
+as:
+
+  fatal error: stdlib.h: No such file or directory
+  fatal error: string.h: No such file or directory
+
+This was not a source-code problem. It was an environment/toolchain problem.
+
+The Python virtual environment `.venv` is still useful, but only for Python
+tools such as CMake/FuseSoC dependencies. It does not provide the RISC-V C
+compiler.
+
+Current working setup
+---------------------
+
+The working compiler is the xPack GNU RISC-V Embedded GCC installation:
+
+  ~/Library/xPacks/@xpack-dev-tools/riscv-none-elf-gcc/15.2.0-1.1/.content
+
+A local CMake toolchain file was added for this setup:
+
+  sw/c/xpack_gcc_toolchain.cmake
+
+It points CMake at:
+
+  riscv-none-elf-gcc
+  riscv-none-elf-objcopy
+
+and keeps the same target flags as the original project toolchain:
+
+  -march=rv32imc_zicsr_zifencei
+  -mabi=ilp32
+  -mcmodel=medany
+  -ffreestanding
+
+It also links:
+
+  -lc -lgcc
+
+This is needed because the project uses `-nostdlib`. Newlib supplies functions
+such as `strlen`, and libgcc supplies compiler runtime helpers such as soft-float
+operations.
+
+The host tool `srec_cat` is also required by the `blank` target. It comes from:
+
+  brew install srecord
+
+The Verilator simulation build also needs libelf for the DPI memory utility:
+
+  brew install libelf
+
+CMake toolchain behavior
+------------------------
+
+CMake chooses the C compiler during the first configure step for a build
+directory. After that, it caches the choice in:
+
+  sw/c/build/CMakeCache.txt
+  sw/c/build/CMakeFiles/
+
+Changing the toolchain file or installing a new compiler is not enough if the
+build directory was already configured. CMake will keep using the cached
+compiler until the cache is removed.
+
+For this project, if CMake was previously configured with Homebrew
+`riscv64-elf-gcc`, clear the CMake cache before reconfiguring:
+
+  cd sw/c/build
+  rm -rf CMakeCache.txt CMakeFiles
+
+Then configure with the xPack toolchain file:
+
+  source ../../../.venv/bin/activate
+  cmake -DCMAKE_TOOLCHAIN_FILE=../xpack_gcc_toolchain.cmake ..
+
+You can check which compiler CMake cached with:
+
+  rg "CMAKE_C_COMPILER|CMAKE_TOOLCHAIN_FILE|CMAKE_C_STANDARD_LIBRARIES" CMakeCache.txt CMakeFiles
+
+Building software
+-----------------
+
+From a clean checkout, or after clearing the CMake cache:
+
+  mkdir -p sw/c/build
+  cd sw/c/build
+  source ../../../.venv/bin/activate
+  cmake -DCMAKE_TOOLCHAIN_FILE=../xpack_gcc_toolchain.cmake ..
+  make
+
+Expected software outputs include:
+
+  sw/c/build/demo/hello_world/demo
+  sw/c/build/demo/lcd_st7735/lcd_st7735
+  sw/c/build/demo/simpleserial-aes/simpleserial-aes
+  sw/c/build/demo/basic-passwdcheck/basic-passwdcheck
+  sw/c/build/blank/blank.vmem
+
+If only C software changed
+--------------------------
+
+You do not need to rebuild the simulator. Just rebuild the software:
+
+  cd sw/c/build
+  source ../../../.venv/bin/activate
+  make
+
+Then rerun the simulator using the newly built ELF, for example:
+
+  ./build/lowrisc_ibex_demo_system_0/sim-verilator/Vtop_verilator \
+    --meminit=ram,./sw/c/build/demo/hello_world/demo
+
+Use another ELF path if you want to run different software, for example:
+
+  ./sw/c/build/demo/lcd_st7735/lcd_st7735
+  ./sw/c/build/demo/simpleserial-aes/simpleserial-aes
+
+If you add new C software
+-------------------------
+
+Add the new source under `sw/c/demo/<name>/` and add a matching
+`CMakeLists.txt`. Then include it from:
+
+  sw/c/demo/CMakeLists.txt
+
+For example, add:
+
+  add_subdirectory(my_demo)
+
+Then rebuild from the existing build directory:
+
+  cd sw/c/build
+  source ../../../.venv/bin/activate
+  cmake ..
+  make
+
+The extra `cmake ..` step lets CMake discover new targets or changed
+`CMakeLists.txt` files. It does not require deleting the cache unless you change
+the compiler/toolchain.
+
+If Ibex/RTL/hardware changed
+----------------------------
+
+Changing Ibex RTL, SoC RTL, FuseSoC core files, or Verilator-related hardware
+configuration requires rebuilding the simulation model. Rebuilding only the C
+software is not enough.
+
+From the repository root:
+
+  source .venv/bin/activate
+  fusesoc --cores-root=. run --target=sim --tool=verilator --setup --build lowrisc:ibex:demo_system
+
+On this macOS setup, the simulator target in `ibex_demo_system.core` was adjusted
+for Homebrew Verilator/libelf:
+
+  - `-Wno-fatal` was added because Verilator 5.048 reports known Ibex
+    `UNOPTFLAT` warnings and otherwise treats them as build failures.
+  - Homebrew libelf include/library paths were added:
+      /opt/homebrew/opt/libelf/include/libelf
+      /opt/homebrew/opt/libelf/include
+      /opt/homebrew/opt/libelf/lib
+
+The missing `verible-verilog-syntax` message during primitive generation is not
+fatal in this flow. The generator falls back to regex parsing.
+
+After that, rerun the simulator with the software ELF you want:
+
+  ./build/lowrisc_ibex_demo_system_0/sim-verilator/Vtop_verilator \
+    --meminit=ram,./sw/c/build/demo/hello_world/demo
+
+If both hardware and software changed
+-------------------------------------
+
+Build software:
+
+  cd sw/c/build
+  source ../../../.venv/bin/activate
+  make
+
+Build the simulator from the repository root:
+
+  cd ../../..
+  source .venv/bin/activate
+  fusesoc --cores-root=. run --target=sim --tool=verilator --setup --build lowrisc:ibex:demo_system
+
+Run:
+
+  ./build/lowrisc_ibex_demo_system_0/sim-verilator/Vtop_verilator \
+    --meminit=ram,./sw/c/build/demo/hello_world/demo
+
+Useful cleanup levels
+---------------------
+
+Rebuild C files only:
+
+  cd sw/c/build
+  make
+
+Regenerate CMake build files after changing CMakeLists:
+
+  cd sw/c/build
+  cmake ..
+  make
+
+Change compiler/toolchain:
+
+  cd sw/c/build
+  rm -rf CMakeCache.txt CMakeFiles
+  source ../../../.venv/bin/activate
+  cmake -DCMAKE_TOOLCHAIN_FILE=../xpack_gcc_toolchain.cmake ..
+  make
+
+Fully recreate the software build directory:
+
+  rm -rf sw/c/build
+  mkdir -p sw/c/build
+  cd sw/c/build
+  source ../../../.venv/bin/activate
+  cmake -DCMAKE_TOOLCHAIN_FILE=../xpack_gcc_toolchain.cmake ..
+  make
+
+Notes
+-----
+
+Warnings like this appeared during linking:
+
+  LOAD segment with RWX permissions
+
+Those warnings also appeared with the original toolchain flow. They are caused
+by the simple bare-metal linker script layout and did not stop the build.
+
+The simulator binary is produced at:
+
+  build/lowrisc_ibex_demo_system_0/sim-verilator/Vtop_verilator
+
+Run the hello_world ELF with:
+
+  ./build/lowrisc_ibex_demo_system_0/sim-verilator/Vtop_verilator \
+    --meminit=ram,./sw/c/build/demo/hello_world/demo
+
+The simulator creates a UART pseudo-terminal and also writes UART output to:
+
+  uart0.log
+
+For the hello_world demo, expected UART output is:
+
+  I say hi using UART0!

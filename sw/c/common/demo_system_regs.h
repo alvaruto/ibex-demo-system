@@ -6,6 +6,7 @@
 #define DEMO_SYSTEM_REGS_H__
 
 #define UART0_BASE 0x80001000
+#define UART1_BASE 0x80005000
 
 #define GPIO_BASE 0x80000000
 

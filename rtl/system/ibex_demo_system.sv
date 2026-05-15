@@ -288,7 +288,6 @@ module ibex_demo_system #(
     .irq_timer_i   (timer_irq),
     .irq_external_i(1'b0),
     .irq_fast_i    ({14'b0, uart0_irq}),
-    .irq_fast_i    ({13'b0, uart_irq}),
     .irq_nm_i      (1'b0),
 
     .scramble_key_valid_i('0),
@@ -384,9 +383,9 @@ module ibex_demo_system #(
     .device_rvalid_o(device_rvalid[Uart0]),
     .device_rdata_o (device_rdata[Uart0]),
 
-    .uart0_rx_i,
-    .uart0_irq_o     (uart0_irq),
-    .uart0_tx_o
+    .uart_rx_i (uart0_rx_i),
+    .uart_irq_o     (uart0_irq),
+    .uart_tx_o (uart0_tx_o)
   );
 
   uart #(
@@ -404,9 +403,9 @@ module ibex_demo_system #(
     .device_rvalid_o(device_rvalid[Uart1]),
     .device_rdata_o (device_rdata[Uart1]),
 
-    .uart1_rx_i,
-    .uart1_irq_o     (uart1_irq),
-    .uart1_tx_o
+    .uart_rx_i (uart1_rx_i),
+    .uart_irq_o     (uart1_irq),
+    .uart_tx_o (uart1_tx_o)
   );
 
   spi_top #(

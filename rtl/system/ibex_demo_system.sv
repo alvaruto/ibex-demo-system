@@ -369,10 +369,10 @@ module ibex_demo_system #(
     .pwm_o
   );
 
-  uart0 #(
+  uart #(
     .ClockFrequency ( ClockFrequency ),
     .BaudRate       ( BaudRate       )
-  ) u_uart (
+  ) u_uart0 (
     .clk_i (clk_sys_i),
     .rst_ni(rst_sys_ni),
 
@@ -389,10 +389,10 @@ module ibex_demo_system #(
     .uart0_tx_o
   );
 
-  uart1 #(
+  uart #(
     .ClockFrequency ( ClockFrequency ),
     .BaudRate       ( BaudRate       )
-  ) u_uart (
+  ) u_uart1 (
     .clk_i (clk_sys_i),
     .rst_ni(rst_sys_ni),
 
